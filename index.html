@@ -1,0 +1,2226 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chiang Mai AirWatch • Digital Twin & PM2.5 Protection Hub</title>
+
+    <!-- 1. Google Fonts (Prompt & Inter) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Prompt:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- 2. Tailwind CSS (CDN) พร้อมรองรับ Dark / Light Mode -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'Inter', 'sans-serif'],
+                        mono: ['Inter', 'monospace'],
+                    },
+                    colors: {
+                        cyber: {
+                            950: '#070B14',
+                            900: '#0D1424',
+                            850: '#0F182B',
+                            800: '#152038',
+                            700: '#1E2D4D',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- 3. Leaflet.js สำหรับแสดงแผนที่ Google Maps / ดาวเทียม และจุดตรวจวัด PM2.5 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- 4. Chart.js (กราฟแนวโน้ม PM2.5, ฝน, แดด และอุณหภูมิ) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+    <!-- 5. Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Prompt', 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.55);
+        }
+
+        /* ========================================================= */
+        /* T-PIE ENTRY BUTTON STYLES (ปุ่มทางเข้าหน้าจอ Digital Twin) */
+        /* ========================================================= */
+        .tpie-banner-scene {
+            background:
+                radial-gradient(circle at 18% 25%, rgba(56, 189, 248, 0.25), transparent 50%),
+                radial-gradient(circle at 82% 28%, rgba(34, 197, 94, 0.22), transparent 50%),
+                linear-gradient(180deg, #0d2436 0%, #163d4d 45%, #1d513e 80%, #0f241d 100%);
+        }
+        .tpie-entry-btn {
+            background: linear-gradient(105deg, #218f40 0%, #34a84f 48%, #4ebf54 100%);
+            border: 3px solid rgba(255, 255, 255, 0.94);
+            box-shadow:
+                0 18px 38px -10px rgba(0, 0, 0, 0.55),
+                0 0 0 1px rgba(74, 222, 128, 0.35),
+                inset 0 1px 1px rgba(255, 255, 255, 0.48);
+            transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease, filter 0.28s ease;
+        }
+        .tpie-entry-btn:hover {
+            transform: translateY(-3px) scale(1.012);
+            box-shadow:
+                0 24px 48px -12px rgba(16, 185, 129, 0.5),
+                0 0 26px rgba(74, 222, 128, 0.35),
+                inset 0 1px 2px rgba(255, 255, 255, 0.65);
+            filter: brightness(1.04);
+        }
+        .tpie-entry-btn:active {
+            transform: translateY(0px) scale(0.99);
+        }
+        .tpie-cloud-tile {
+            background: linear-gradient(145deg, #b8f9d6 0%, #5ee39a 100%);
+            box-shadow: 0 8px 20px rgba(6, 78, 59, 0.28), inset 0 2px 4px rgba(255, 255, 255, 0.72);
+        }
+        .tpie-arrow-circle {
+            background: rgba(74, 222, 128, 0.52);
+            box-shadow: 0 4px 14px rgba(6, 78, 59, 0.25);
+            transition: transform 0.25s ease, background-color 0.25s ease;
+        }
+        .tpie-entry-btn:hover .tpie-arrow-circle {
+            transform: translateX(5px);
+            background: rgba(74, 222, 128, 0.85);
+        }
+
+        /* ========================================================= */
+        /* HUB LEAFLET MAP & CUSTOM MARKERS                          */
+        /* ========================================================= */
+        #pm-map {
+            width: 100%;
+            min-height: 440px;
+            background: #0b1628;
+            z-index: 1;
+        }
+        .custom-pm-marker,
+        .station-marker-wrap {
+            background: transparent;
+            border: none;
+        }
+        .marker-pin {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9999px;
+            color: #ffffff;
+            font-weight: 700;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+            border: 2.5px solid #ffffff;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+            cursor: pointer;
+            font-family: 'Inter', 'Prompt', sans-serif;
+            line-height: 1.05;
+        }
+        .marker-pin:hover {
+            transform: scale(1.16);
+            z-index: 1000 !important;
+        }
+        .marker-pin.selected {
+            transform: scale(1.24);
+            box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.55), 0 8px 20px rgba(0, 0, 0, 0.6);
+            border-width: 3px;
+        }
+        .leaflet-popup-content-wrapper {
+            border-radius: 14px;
+            font-family: 'Prompt', sans-serif;
+            box-shadow: 0 12px 28px -5px rgba(0, 0, 0, 0.45);
+        }
+        .dark .leaflet-popup-content-wrapper {
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+        }
+        .dark .leaflet-popup-tip {
+            background: #0f172a;
+        }
+
+        /* CSS Tooltip System */
+        .has-tooltip {
+            position: relative;
+        }
+        .has-tooltip .tooltip-box {
+            visibility: hidden;
+            opacity: 0;
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%) translateY(4px);
+            transition: opacity 0.18s ease, transform 0.18s ease;
+            z-index: 90;
+            pointer-events: none;
+            width: max-content;
+            max-width: 240px;
+        }
+        .has-tooltip:hover .tooltip-box,
+        .has-tooltip:focus-within .tooltip-box {
+            visibility: visible;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* GPS User Location Pulsing Marker */
+        .user-gps-marker {
+            background: transparent;
+            border: none;
+        }
+        .gps-dot-wrap {
+            position: relative;
+            width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .gps-pulse-ring {
+            position: absolute;
+            width: 34px;
+            height: 34px;
+            border-radius: 9999px;
+            background: rgba(37, 99, 235, 0.4);
+            animation: gpsPulse 1.8s infinite ease-out;
+        }
+        .gps-core-dot {
+            position: relative;
+            width: 15px;
+            height: 15px;
+            border-radius: 9999px;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.75);
+        }
+        @keyframes gpsPulse {
+            0% { transform: scale(0.6); opacity: 0.95; }
+            100% { transform: scale(1.9); opacity: 0; }
+        }
+
+        /* ========================================================= */
+        /* DIGITAL TWIN SATELLITE & WEATHER RADAR SCREEN STYLES      */
+        /* ========================================================= */
+        .dt-glass-panel {
+            background: rgba(11, 18, 32, 0.88);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(51, 65, 85, 0.65);
+        }
+        #dt-weather-map {
+            background: #07131f !important;
+            width: 100%;
+            height: 100%;
+        }
+        #dt-weather-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 450;
+        }
+        .station-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #ffffff;
+            border: 1.5px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+            white-space: nowrap;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+        }
+        .station-pill:hover {
+            transform: scale(1.16);
+            z-index: 999 !important;
+        }
+        .station-pill.active-pin {
+            transform: scale(1.22);
+            box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.6), 0 8px 20px rgba(0, 0, 0, 0.65);
+        }
+        @keyframes hotspotPulse {
+            0% { transform: scale(0.85); opacity: 0.95; }
+            50% { transform: scale(1.3); opacity: 0.65; }
+            100% { transform: scale(0.85); opacity: 0.95; }
+        }
+        .hotspot-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 9999px;
+            background: #f97316;
+            border: 2px solid #fef08a;
+            box-shadow: 0 0 12px rgba(249, 115, 22, 0.95);
+            animation: hotspotPulse 2s infinite ease-in-out;
+        }
+        input[type="range"].timeline-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"].timeline-slider::-webkit-slider-runnable-track {
+            height: 5px;
+            border-radius: 9999px;
+            background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 35%, rgba(148, 163, 184, 0.35) 100%);
+        }
+        input[type="range"].timeline-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 9999px;
+            background: #38bdf8;
+            border: 2.5px solid #ffffff;
+            margin-top: -5.5px;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+        }
+        @keyframes fadeInScale {
+            from { opacity: 0; transform: scale(0.985); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .animate-enter {
+            animation: fadeInScale 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .view-hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-cyber-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col overflow-x-hidden transition-colors duration-200">
+
+    <!-- ===================================================================== -->
+    <!-- COMPONENT: Global Top Progress Bar                                    -->
+    <!-- ===================================================================== -->
+    <div id="global-progress-container" class="fixed top-0 left-0 right-0 h-1 z-[3000] pointer-events-none bg-transparent">
+        <div id="global-progress-bar" class="h-full w-0 bg-gradient-to-r from-sky-400 via-cyan-400 to-emerald-400 transition-all duration-300 ease-out shadow-[0_0_10px_rgba(56,189,248,0.8)]"></div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- COMPONENT: Toast Notification Container (แทน alert())                 -->
+    <!-- ===================================================================== -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-[3500] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN HUB SHELL (Chiang Mai AirWatch • Protection Hub)                 -->
+    <!-- ===================================================================== -->
+    <div id="main-hub-shell" class="min-h-screen flex flex-col">
+
+        <!-- ================================================================= -->
+        <!-- COMPONENT: Top Header Bar                                         -->
+        <!-- ================================================================= -->
+        <header class="bg-white/90 dark:bg-cyber-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-[1000]">
+            <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5">
+                <div class="flex items-center justify-between gap-2 sm:gap-3">
+
+                    <!-- ฝั่งซ้าย: ปุ่มเปิด Sidebar + โลโก้ + Main Tabs -->
+                    <div class="flex items-center gap-2 sm:gap-4 min-w-0">
+                        <button id="sidebar-toggle-btn" type="button" onclick="openMobileSidebar()" class="xl:hidden p-2 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 text-slate-700 dark:text-slate-200 transition cursor-pointer" aria-label="เปิดเมนูด้านข้าง">
+                            <i data-lucide="menu" class="w-5 h-5"></i>
+                        </button>
+
+                        <!-- Brand Logo -->
+                        <button type="button" onclick="navigateTo('overview')" class="flex items-center gap-2.5 text-left group cursor-pointer shrink-0">
+                            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-sky-500/20">
+                                <i data-lucide="wind" class="w-5 h-5"></i>
+                            </div>
+                            <div class="hidden sm:block">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">CM-AIR</span>
+                                    <span class="text-sm font-bold text-sky-500">PM2.5 Satellite</span>
+                                </div>
+                                <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-none">Chiang Mai Google Maps & Digital Twin</p>
+                            </div>
+                        </button>
+
+                        <!-- Main Navigation Tabs (Desktop) -->
+                        <nav class="hidden xl:flex items-center gap-1 ml-2 bg-slate-100 dark:bg-cyber-950/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800" aria-label="เมนูหลัก">
+                            <button type="button" data-nav="overview" onclick="navigateTo('overview')" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> ภาพรวม & แผนที่
+                            </button>
+                            <button type="button" data-nav="forecast" onclick="navigateTo('forecast')" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i> พยากรณ์ 7 วัน
+                            </button>
+                            <button type="button" data-nav="shop" onclick="navigateTo('shop')" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i> ร้านค้าป้องกันฝุ่น
+                            </button>
+                            <button type="button" data-nav="districts" onclick="navigateTo('districts')" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="table-2" class="w-3.5 h-3.5"></i> 12 อำเภอ
+                            </button>
+                        </nav>
+                    </div>
+
+                    <!-- ฝั่งขวา: Combobox + Weather Popover + Command Palette + GPS + Camera + Cart + Mode + Theme -->
+                    <div class="flex items-center gap-1.5 sm:gap-2.5">
+
+                        <!-- Searchable Combobox เลือกอำเภอ -->
+                        <div class="relative hidden md:block w-48 lg:w-56" id="district-combobox-wrapper">
+                            <div class="relative">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5 text-sky-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                <input id="district-combobox-input" type="text" autocomplete="off" placeholder="ค้นหา/เลือกอำเภอ..."
+                                    class="w-full bg-slate-100 dark:bg-cyber-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 rounded-xl pl-8 pr-8 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
+                                    role="combobox" aria-expanded="false" aria-controls="district-combobox-list">
+                                <button id="district-combobox-toggle" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer" aria-label="เปิดรายการอำเภอ">
+                                    <i data-lucide="chevrons-up-down" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div id="district-combobox-list" class="hidden absolute left-0 right-0 mt-1.5 bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl max-h-72 overflow-y-auto custom-scrollbar z-[1200] p-1.5 space-y-0.5">
+                            </div>
+                        </div>
+
+                        <!-- Current Weather Pill + Popover -->
+                        <div class="relative">
+                            <button id="weather-popover-btn" type="button" onclick="togglePopover('weather-popover')" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+                                <span id="header-weather-icon" class="text-amber-400"><i data-lucide="cloud-sun" class="w-4 h-4"></i></span>
+                                <div class="text-left leading-tight">
+                                    <div class="flex items-center gap-1">
+                                        <span id="header-temp" class="text-xs sm:text-sm font-bold tabular-nums">26°C</span>
+                                        <span class="hidden sm:inline text-[10px] text-emerald-500 font-semibold">• LIVE</span>
+                                    </div>
+                                    <div id="header-weather-sub" class="hidden sm:block text-[10px] text-slate-500 dark:text-slate-400">ชื้น 52% • เมืองเชียงใหม่</div>
+                                </div>
+                            </button>
+
+                            <div id="weather-popover" class="popover-panel hidden absolute right-0 mt-2 w-72 bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-4 z-[1250]">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div>
+                                        <span class="text-[11px] uppercase tracking-wider font-semibold text-sky-500">รายงานสภาพอากาศปัจจุบัน</span>
+                                        <h4 id="popover-weather-district" class="text-sm font-bold text-slate-900 dark:text-white">อ.เมืองเชียงใหม่</h4>
+                                    </div>
+                                    <button type="button" onclick="closeAllPopovers()" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cyber-800 text-slate-400 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+                                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-cyber-800/80 border border-slate-100 dark:border-slate-700/60">
+                                        <span class="text-slate-400 block">อุณหภูมิรู้สึกจริง</span>
+                                        <strong id="pop-feels-like" class="text-base font-bold text-slate-900 dark:text-white tabular-nums">27°C</strong>
+                                    </div>
+                                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-cyber-800/80 border border-slate-100 dark:border-slate-700/60">
+                                        <span class="text-slate-400 block">ความชื้นสัมพัทธ์</span>
+                                        <strong id="pop-humidity" class="text-base font-bold text-sky-500 tabular-nums">52%</strong>
+                                    </div>
+                                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-cyber-800/80 border border-slate-100 dark:border-slate-700/60">
+                                        <span class="text-slate-400 block">ความเร็วลม</span>
+                                        <strong id="pop-wind" class="text-sm font-bold text-slate-900 dark:text-white tabular-nums">11 กม./ชม.</strong>
+                                    </div>
+                                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-cyber-800/80 border border-slate-100 dark:border-slate-700/60">
+                                        <span class="text-slate-400 block">ดัชนีรังสี UV</span>
+                                        <strong id="pop-uv" class="text-sm font-bold text-amber-500 tabular-nums">6.8 สูง</strong>
+                                    </div>
+                                </div>
+                                <div class="space-y-1.5">
+                                    <button type="button" onclick="closeAllPopovers(); openDigitalTwinRadar()" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5">
+                                        <i data-lucide="satellite" class="w-3.5 h-3.5"></i> เปิดแผนที่ดาวเทียมเรดาร์เต็มจอ
+                                    </button>
+                                    <button type="button" onclick="closeAllPopovers(); navigateTo('forecast')" class="w-full py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-500 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5">
+                                        <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i> ดูพยากรณ์อากาศ 7 วันเต็ม
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ปุ่ม Command Palette (⌘K) -->
+                        <button type="button" onclick="openCommandPalette()" class="has-tooltip inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 transition cursor-pointer">
+                            <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                            <span class="hidden lg:inline">ค้นหาเร็ว</span>
+                            <kbd class="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-cyber-950 rounded border border-slate-300 dark:border-slate-700">⌘K</kbd>
+                            <span class="tooltip-box px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] shadow-lg">เปิด Command Palette (กด Ctrl+K)</span>
+                        </button>
+
+                        <!-- ปุ่ม GPS -->
+                        <button id="header-gps-btn" type="button" onclick="locateUserPosition()" class="has-tooltip p-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition cursor-pointer" aria-label="ระบุตำแหน่งปัจจุบันของฉัน">
+                            <i data-lucide="crosshair" class="w-4 h-4"></i>
+                            <span class="tooltip-box px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] shadow-lg">ระบุตำแหน่งปัจจุบันของฉัน (GPS)</span>
+                        </button>
+
+                        <!-- ปุ่มกล้องแจ้งปัญหาฝุ่นควัน -->
+                        <button type="button" onclick="openReportModal()" class="has-tooltip p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition cursor-pointer" aria-label="กล้องแจ้งปัญหาฝุ่นควัน">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                            <span class="tooltip-box px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] shadow-lg">แจ้งจุดเผา/ปัญหาฝุ่นควันด้วยกล้อง</span>
+                        </button>
+
+                        <!-- ปุ่มตะกร้าสินค้า PM2.5 Shop -->
+                        <button type="button" onclick="openCartModal()" class="relative p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/25 transition cursor-pointer" aria-label="เปิดตะกร้าสินค้า">
+                            <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+                            <span id="cart-badge" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+                        </button>
+
+                        <!-- Basic / Advanced Mode Switch -->
+                        <div class="relative hidden sm:block">
+                            <div class="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-cyber-950 border border-slate-200 dark:border-slate-700">
+                                <button id="mode-basic-btn" type="button" onclick="setDisplayMode('basic')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-white transition cursor-pointer">Basic</button>
+                                <button id="mode-adv-btn" type="button" onclick="setDisplayMode('advanced')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">Advanced</button>
+                            </div>
+                        </div>
+
+                        <!-- Theme Toggle (Dark / Light) -->
+                        <button id="theme-toggle-btn" type="button" onclick="toggleTheme()" class="p-2 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-amber-300 transition cursor-pointer" aria-label="สลับธีมมืด/สว่าง">
+                            <i id="theme-icon" data-lucide="sun" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ================================================================= -->
+        <!-- BANNERS: API Error / Live Status Banner                           -->
+        <!-- ================================================================= -->
+        <div id="error-banner" class="hidden bg-amber-500/10 border-b border-amber-500/30 text-amber-800 dark:text-amber-200">
+            <div class="max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="info" class="w-4 h-4 text-amber-500 shrink-0"></i>
+                    <span id="error-message">กำลังแสดงผลข้อมูลจำลองเชียงใหม่ (Demo Mode) เนื่องจากไม่สามารถเชื่อมต่อ API ภายนอกได้ชั่วคราว</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="fetchAllData(true)" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">ซิงค์ข้อมูลจริงใหม่</button>
+                    <button type="button" onclick="document.getElementById('error-banner').classList.add('hidden')" class="p-1 text-amber-500 hover:text-amber-300 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- MAIN CONTENT AREA                                                 -->
+        <!-- ================================================================= -->
+        <main class="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-6">
+
+            <!-- ============================================================= -->
+            <!-- VIEW 1: OVERVIEW & GOOGLE MAPS / SATELLITE PM2.5 MAP          -->
+            <!-- ============================================================= -->
+            <section id="view-overview" class="view-section space-y-6 animate-enter">
+
+                <!-- Banner ทางเข้าโหมดเรดาร์ดาวเทียมเต็มจอ (T-PIE Style) -->
+                <div class="tpie-banner-scene rounded-2xl p-4 sm:p-5 border border-emerald-500/30 shadow-xl relative overflow-hidden">
+                    <div class="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-4">
+                        <div class="text-white space-y-1 text-center lg:text-left">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-emerald-200 text-[11px] font-semibold">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                Google Satellite + Live PM2.5 Telemetry Active
+                            </div>
+                            <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight">ระบบติดตามฝุ่น PM2.5 & ดาวเทียมจังหวัดเชียงใหม่</h1>
+                            <p class="text-xs sm:text-sm text-emerald-100/80 max-w-2xl">
+                                เชื่อมต่อแผนที่ <strong>Google Maps / Google Satellite / Google Terrain</strong> แสดงพิกัด 12 อำเภอ พร้อมชั้นข้อมูลจุดความร้อน (Hotspot) และทิศทางลมแบบเรียลไทม์
+                            </p>
+                        </div>
+
+                        <!-- ปุ่มทางเข้าสีเขียว Digital Twin Radar -->
+                        <button type="button" onclick="openDigitalTwinRadar()" class="tpie-entry-btn rounded-2xl px-4 sm:px-6 py-3 flex items-center gap-3.5 text-white cursor-pointer shrink-0 w-full sm:w-auto justify-between sm:justify-center">
+                            <div class="flex items-center gap-3">
+                                <div class="tpie-cloud-tile w-11 h-11 rounded-xl flex items-center justify-center text-emerald-950 shrink-0">
+                                    <i data-lucide="satellite" class="w-6 h-6"></i>
+                                </div>
+                                <div class="text-left">
+                                    <div class="text-sm sm:text-base font-extrabold leading-tight">เข้าสู่เรดาร์ดาวเทียม 3D</div>
+                                    <div class="text-[11px] text-emerald-50/90 font-medium">Digital Twin • ลม ฝน & จุดความร้อน</div>
+                                </div>
+                            </div>
+                            <div class="tpie-arrow-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+                                <i data-lucide="arrow-right" class="w-4 h-4 text-white"></i>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Grid หลัก: แผนที่ Google Maps/ดาวเทียม (ซ้าย 8 คอลัมน์) + แผงข้อมูลอำเภอที่เลือก (ขวา 4 คอลัมน์) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                    <!-- คอลัมน์ซ้าย: การ์ดแผนที่ PM2.5 (Google Maps & ดาวเทียม) -->
+                    <div class="lg:col-span-8 bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg overflow-hidden flex flex-col">
+
+                        <!-- แถบหัวแผนที่ + ปุ่มสลับโหมด Google Maps / ดาวเทียม -->
+                        <div class="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
+                                        <i data-lucide="globe" class="w-4 h-4"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                            แผนที่ดาวเทียม & PM2.5 เชียงใหม่
+                                            <span id="hub-map-provider-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                                Google ดาวเทียม + ถนน
+                                            </span>
+                                        </h2>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400">คลิกที่หมุดอำเภอเพื่อดูค่าฝุ่น หรือกดสลับโหมด Google Maps / ดาวเทียมด้านล่าง</p>
+                                    </div>
+                                </div>
+
+                                <!-- ปุ่มควบคุมแผนที่: รีเซ็ตมุมมอง / GPS / รีเฟรช -->
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" onclick="fitAllDistricts()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 transition cursor-pointer">
+                                        <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> ภาพรวมจังหวัด
+                                    </button>
+                                    <button type="button" onclick="locateUserPosition()" class="px-2.5 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1 transition cursor-pointer">
+                                        <i data-lucide="navigation" class="w-3.5 h-3.5"></i> ตำแหน่งฉัน
+                                    </button>
+                                    <button type="button" onclick="fetchAllData(true)" class="p-1.5 rounded-xl bg-slate-100 dark:bg-cyber-800 hover:bg-slate-200 dark:hover:bg-cyber-700 text-slate-600 dark:text-slate-300 transition cursor-pointer" title="อัปเดตข้อมูลล่าสุด">
+                                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- แถบปุ่มเลือกชั้นแผนที่ (Google Hybrid / Satellite / Roadmap / Terrain / Esri) -->
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" data-map-layer="googleHybrid" onclick="switchHubMapLayer('googleHybrid')" class="hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border">
+                                    <i data-lucide="satellite" class="w-3.5 h-3.5"></i> Google ดาวเทียม+ถนน
+                                </button>
+                                <button type="button" data-map-layer="googleSatellite" onclick="switchHubMapLayer('googleSatellite')" class="hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border">
+                                    <i data-lucide="orbit" class="w-3.5 h-3.5"></i> Google ดาวเทียมล้วน
+                                </button>
+                                <button type="button" data-map-layer="googleRoadmap" onclick="switchHubMapLayer('googleRoadmap')" class="hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border">
+                                    <i data-lucide="map" class="w-3.5 h-3.5"></i> Google Maps (ถนน)
+                                </button>
+                                <button type="button" data-map-layer="googleTerrain" onclick="switchHubMapLayer('googleTerrain')" class="hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border">
+                                    <i data-lucide="mountain" class="w-3.5 h-3.5"></i> Google ภูมิประเทศ
+                                </button>
+                                <button type="button" data-map-layer="esriSatellite" onclick="switchHubMapLayer('esriSatellite')" class="hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border">
+                                    <i data-lucide="layers" class="w-3.5 h-3.5"></i> Esri ดาวเทียม (สำรอง)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- กล่องแผนที่ Leaflet (กำหนดความสูงชัดเจนเพื่อป้องกันไม่ให้แผนที่ไม่แสดง) -->
+                        <div class="relative w-full h-[440px] sm:h-[520px] lg:h-[540px] bg-slate-900">
+                            <div id="pm-map" class="w-full h-full"></div>
+
+                            <!-- Overlay แสดงคำอธิบายระดับสี PM2.5 -->
+                            <div class="absolute bottom-3 left-3 z-[500] bg-slate-950/85 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 text-[10px] sm:text-[11px] text-white shadow-xl pointer-events-auto">
+                                <div class="font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-sky-400"></span> เกณฑ์ค่าฝุ่น PM2.5 (µg/m³)
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#06b6d4] inline-block"></i>0-15 ดีมาก</span>
+                                    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#22c55e] inline-block"></i>15.1-25 ดี</span>
+                                    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#eab308] inline-block"></i>25.1-37.5 ปานกลาง</span>
+                                    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#f97316] inline-block"></i>37.6-75 เริ่มกระทบ</span>
+                                    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#ef4444] inline-block"></i>75+ อันตราย</span>
+                                </div>
+                            </div>
+
+                            <!-- Overlay สวิตช์เปิด-ปิด รัศมีฝุ่น & จุดความร้อน -->
+                            <div class="absolute top-3 right-3 z-[500] flex flex-col gap-1.5">
+                                <button id="toggle-heat-btn" type="button" onclick="toggleHubOverlay('heat')" class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-white border border-sky-500/60 text-[11px] font-semibold shadow-lg flex items-center gap-1.5 cursor-pointer backdrop-blur-md">
+                                    <span class="w-2 h-2 rounded-full bg-sky-400"></span> รัศมีกลุ่มฝุ่น
+                                </button>
+                                <button id="toggle-hotspot-btn" type="button" onclick="toggleHubOverlay('hotspots')" class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-white border border-orange-500/60 text-[11px] font-semibold shadow-lg flex items-center gap-1.5 cursor-pointer backdrop-blur-md">
+                                    <span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span> จุดความร้อน
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- แถบสถานะด้านล่างแผนที่ -->
+                        <div class="px-4 py-2.5 bg-slate-50 dark:bg-cyber-950/70 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <div class="flex items-center gap-2">
+                                <span id="data-source-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                <span id="data-source-label">อัปเดตข้อมูลสถานีตรวจวัดเชียงใหม่ 12 อำเภอเรียบร้อย</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span id="last-updated-time" class="tabular-nums">อัปเดตล่าสุด: --:--</span>
+                                <a id="open-google-maps-link" href="https://www.google.com/maps/@18.7883,98.9853,12z/data=!3m1!1e3" target="_blank" rel="noopener noreferrer" class="text-sky-500 hover:underline font-semibold flex items-center gap-1">
+                                    เปิดใน Google Maps <i data-lucide="external-link" class="w-3 h-3"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- คอลัมน์ขวา: แผงรายละเอียดอำเภอที่เลือก + คำแนะนำสุขภาพ -->
+                    <div class="lg:col-span-4 space-y-4">
+
+                        <!-- การ์ดค่า PM2.5 หลักของอำเภอ -->
+                        <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg p-5 space-y-4">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="flex items-center gap-1.5 text-xs font-semibold text-sky-500">
+                                        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                                        <span>สถานีตรวจวัดปัจจุบัน</span>
+                                    </div>
+                                    <h3 id="selected-district-name" class="text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">อ.เมืองเชียงใหม่</h3>
+                                    <p id="selected-district-coords" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">18.7883° N, 98.9853° E</p>
+                                </div>
+                                <span id="selected-status-badge" class="px-3 py-1 rounded-full text-xs font-bold text-white shadow">ปานกลาง</span>
+                            </div>
+
+                            <!-- ค่า PM2.5 ขนาดใหญ่ + AQI -->
+                            <div class="p-4 rounded-2xl bg-slate-50 dark:bg-cyber-950/80 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-medium text-slate-500 dark:text-slate-400">ค่าฝุ่น PM2.5 (รายชั่วโมง)</span>
+                                    <div class="flex items-baseline gap-1.5 mt-1">
+                                        <span id="selected-pm25-value" class="text-5xl font-black tabular-nums tracking-tight text-slate-900 dark:text-white">34.2</span>
+                                        <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">µg/m³</span>
+                                    </div>
+                                </div>
+                                <div class="text-right space-y-1">
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">US AQI</div>
+                                    <div id="selected-aqi-value" class="text-2xl font-extrabold tabular-nums text-amber-500">97</div>
+                                    <div id="selected-hotspot-badge" class="text-[11px] font-semibold text-orange-500 flex items-center justify-end gap-1">
+                                        <i data-lucide="flame" class="w-3 h-3"></i> 2 จุดความร้อนใกล้เคียง
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ค่าสภาพอากาศย่อย 4 ช่อง -->
+                            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                                <div class="p-3 rounded-xl bg-slate-50 dark:bg-cyber-800/60 border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0"><i data-lucide="thermometer" class="w-4 h-4"></i></div>
+                                    <div>
+                                        <span class="text-slate-400 block text-[10px]">อุณหภูมิ</span>
+                                        <strong id="detail-temp" class="text-sm font-bold tabular-nums">26°C</strong>
+                                    </div>
+                                </div>
+                                <div class="p-3 rounded-xl bg-slate-50 dark:bg-cyber-800/60 border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0"><i data-lucide="droplets" class="w-4 h-4"></i></div>
+                                    <div>
+                                        <span class="text-slate-400 block text-[10px]">ความชื้น</span>
+                                        <strong id="detail-humidity" class="text-sm font-bold tabular-nums">52%</strong>
+                                    </div>
+                                </div>
+                                <div class="p-3 rounded-xl bg-slate-50 dark:bg-cyber-800/60 border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-500 flex items-center justify-center shrink-0"><i data-lucide="wind" class="w-4 h-4"></i></div>
+                                    <div>
+                                        <span class="text-slate-400 block text-[10px]">ความเร็วลม</span>
+                                        <strong id="detail-wind" class="text-sm font-bold tabular-nums">11 กม./ชม.</strong>
+                                    </div>
+                                </div>
+                                <div class="p-3 rounded-xl bg-slate-50 dark:bg-cyber-800/60 border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0"><i data-lucide="sun" class="w-4 h-4"></i></div>
+                                    <div>
+                                        <span class="text-slate-400 block text-[10px]">ดัชนี UV</span>
+                                        <strong id="detail-uv" class="text-sm font-bold tabular-nums">6.8</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ข้อมูลเชิงลึกสำหรับโหมด Advanced -->
+                            <div id="advanced-metrics-panel" class="hidden pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-sky-500 flex items-center gap-1.5">
+                                    <i data-lucide="cpu" class="w-3.5 h-3.5"></i> ข้อมูลมลพิษเชิงลึก (Advanced Telemetry)
+                                </div>
+                                <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-cyber-950 border border-slate-200 dark:border-slate-800">
+                                        <span class="text-[10px] text-slate-400 block">PM10</span>
+                                        <strong id="adv-pm10" class="font-bold tabular-nums">51.4</strong>
+                                    </div>
+                                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-cyber-950 border border-slate-200 dark:border-slate-800">
+                                        <span class="text-[10px] text-slate-400 block">O₃ (µg/m³)</span>
+                                        <strong id="adv-o3" class="font-bold tabular-nums">68.0</strong>
+                                    </div>
+                                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-cyber-950 border border-slate-200 dark:border-slate-800">
+                                        <span class="text-[10px] text-slate-400 block">NO₂ (µg/m³)</span>
+                                        <strong id="adv-no2" class="font-bold tabular-nums">14.2</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- คำแนะนำการป้องกันสุขภาพ -->
+                            <div class="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/25 space-y-1.5">
+                                <div class="flex items-center gap-2 text-xs font-bold text-sky-600 dark:text-sky-400">
+                                    <i data-lucide="shield-check" class="w-4 h-4"></i> คำแนะนำสุขภาพ
+                                </div>
+                                <p id="health-advice-text" class="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                    กลุ่มเสี่ยงควรลดระยะเวลาทำกิจกรรมกลางแจ้ง และสวมหน้ากากป้องกันฝุ่น PM2.5 เมื่อออกนอกอาคาร
+                                </p>
+                                <button type="button" onclick="navigateTo('shop')" class="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer">
+                                    ดูอุปกรณ์ป้องกันฝุ่นที่แนะนำ <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- การ์ด 5 อำเภอที่ค่าฝุ่นสูงสุดขณะนี้ -->
+                        <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg p-4 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-rose-500"></i> อำเภอค่าฝุ่นสูงสุดตอนนี้
+                                </h4>
+                                <button type="button" onclick="navigateTo('districts')" class="text-[11px] font-semibold text-sky-500 hover:underline cursor-pointer">ดูทั้ง 12 อำเภอ</button>
+                            </div>
+                            <div id="top-districts-list" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- กราฟแนวโน้ม PM2.5 รายชั่วโมง (24 ชั่วโมง) -->
+                <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                <i data-lucide="trending-up" class="w-4 h-4 text-sky-500"></i>
+                                แนวโน้มค่าฝุ่น PM2.5 และอุณหภูมิ 24 ชั่วโมง (<span id="chart-district-label">อ.เมืองเชียงใหม่</span>)
+                            </h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">เปรียบเทียบค่าฝุ่น PM2.5 (µg/m³) กับอุณหภูมิ (°C) ตลอดวัน</p>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-cyber-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">เส้นประสีส้ม = เกณฑ์มาตรฐาน 37.5 µg/m³</span>
+                    </div>
+                    <div class="h-64 w-full relative">
+                        <canvas id="hourly-pm-chart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- VIEW 2: FORECAST 7 DAYS                                       -->
+            <!-- ============================================================= -->
+            <section id="view-forecast" class="view-section view-hidden space-y-5 animate-enter">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                            <i data-lucide="calendar-days" class="w-5 h-5 text-sky-500"></i>
+                            พยากรณ์อากาศและฝุ่น PM2.5 ล่วงหน้า 7 วัน
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">พื้นที่: <strong id="forecast-district-title" class="text-sky-500">อ.เมืองเชียงใหม่</strong></p>
+                    </div>
+                    <button type="button" onclick="navigateTo('overview')" class="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-cyber-800 hover:bg-slate-300 dark:hover:bg-cyber-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="map" class="w-3.5 h-3.5"></i> กลับไปดูแผนที่ดาวเทียม
+                    </button>
+                </div>
+
+                <div id="forecast-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3"></div>
+
+                <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg p-5">
+                    <h3 class="text-sm font-bold mb-3 text-slate-900 dark:text-white">กราฟคาดการณ์ PM2.5 เฉลี่ยรายวัน (7 วันข้างหน้า)</h3>
+                    <div class="h-72 w-full relative">
+                        <canvas id="forecast-7day-chart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- VIEW 3: PM2.5 PROTECTION SHOP                                 -->
+            <!-- ============================================================= -->
+            <section id="view-shop" class="view-section view-hidden space-y-5 animate-enter">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                            <i data-lucide="shopping-bag" class="w-5 h-5 text-emerald-500"></i>
+                            ศูนย์อุปกรณ์ป้องกันฝุ่น PM2.5 เชียงใหม่
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">คัดสรรหน้ากาก N95 เครื่องฟอกอากาศ HEPA และเครื่องวัดฝุ่นพกพาคุณภาพสูง</p>
+                    </div>
+                    <button type="button" onclick="openCartModal()" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-sky-500/20 cursor-pointer">
+                        <i data-lucide="shopping-cart" class="w-4 h-4"></i> ดูตะกร้าสินค้า (<span id="shop-cart-count">0</span>)
+                    </button>
+                </div>
+
+                <div id="shop-products-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- VIEW 4: ALL 12 DISTRICTS COMPARISON TABLE                     -->
+            <!-- ============================================================= -->
+            <section id="view-districts" class="view-section view-hidden space-y-5 animate-enter">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                            <i data-lucide="table-2" class="w-5 h-5 text-sky-500"></i>
+                            ตารางเปรียบเทียบคุณภาพอากาศ 12 อำเภอ จังหวัดเชียงใหม่
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">คลิกที่ปุ่ม "ดูบนแผนที่" เพื่อซูมภาพถ่ายดาวเทียมไปยังอำเภอนั้นทันที</p>
+                    </div>
+                    <div class="relative w-full sm:w-64">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="district-table-search" type="text" oninput="renderDistrictsTable()" placeholder="กรองชื่ออำเภอ..."
+                            class="w-full bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500">
+                    </div>
+                </div>
+
+                <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg overflow-hidden">
+                    <div class="overflow-x-auto custom-scrollbar">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 dark:bg-cyber-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
+                                    <th class="py-3 px-4 font-bold">อำเภอ</th>
+                                    <th class="py-3 px-4 font-bold">PM2.5 (µg/m³)</th>
+                                    <th class="py-3 px-4 font-bold">สถานะ</th>
+                                    <th class="py-3 px-4 font-bold">อุณหภูมิ</th>
+                                    <th class="py-3 px-4 font-bold">ความชื้น</th>
+                                    <th class="py-3 px-4 font-bold">ลม</th>
+                                    <th class="py-3 px-4 font-bold">จุดความร้อน</th>
+                                    <th class="py-3 px-4 font-bold text-right">แผนที่ดาวเทียม</th>
+                                </tr>
+                            </thead>
+                            <tbody id="districts-table-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- FULL-SCREEN DIGITAL TWIN SATELLITE & WEATHER RADAR SCREEN             -->
+    <!-- ===================================================================== -->
+    <div id="digital-twin-screen" class="fixed inset-0 z-[2000] bg-slate-950 hidden flex-col">
+        <!-- แถบควบคุมด้านบนของเรดาร์เต็มจอ -->
+        <div class="dt-glass-panel px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-[600]">
+            <div class="flex items-center gap-3">
+                <button type="button" onclick="closeDigitalTwinRadar()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition cursor-pointer">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i> กลับหน้าหลัก
+                </button>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <h2 class="text-sm sm:text-base font-extrabold text-white">Chiang Mai Satellite Digital Twin Radar</h2>
+                    </div>
+                    <p class="text-[10px] sm:text-[11px] text-slate-400">ภาพถ่ายดาวเทียม Google Satellite + จำลองกระแสลมและกลุ่มฝุ่นควันเรียลไทม์</p>
+                </div>
+            </div>
+
+            <!-- ปุ่มเลือกแผนที่ดาวเทียมในโหมดเต็มจอ -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-dt-layer="googleHybrid" onclick="switchDtMapLayer('googleHybrid')" class="dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer">Google ดาวเทียม+ถนน</button>
+                <button type="button" data-dt-layer="googleSatellite" onclick="switchDtMapLayer('googleSatellite')" class="dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer">Google ดาวเทียมล้วน</button>
+                <button type="button" data-dt-layer="googleRoadmap" onclick="switchDtMapLayer('googleRoadmap')" class="dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer">Google Maps</button>
+                <button type="button" data-dt-layer="esriSatellite" onclick="switchDtMapLayer('esriSatellite')" class="dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer">Esri ดาวเทียม</button>
+            </div>
+        </div>
+
+        <!-- พื้นที่แผนที่เรดาร์ + แคนวาสจำลองลมและฝุ่น -->
+        <div class="relative flex-1 w-full overflow-hidden">
+            <div id="dt-weather-map"></div>
+            <canvas id="dt-weather-canvas"></canvas>
+
+            <!-- แผงควบคุมเลเยอร์ฝั่งขวา -->
+            <div class="dt-glass-panel absolute top-4 right-4 z-[600] rounded-2xl p-3 space-y-2 text-white w-48 shadow-2xl">
+                <div class="text-[11px] font-bold text-sky-400 uppercase tracking-wider">ชั้นข้อมูลเรดาร์</div>
+                <button id="dt-opt-wind" type="button" onclick="toggleDtOverlay('wind')" class="w-full px-2.5 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/50 text-xs font-semibold flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-1.5"><i data-lucide="wind" class="w-3.5 h-3.5"></i> กระแสลม</span>
+                    <span class="text-[10px] text-emerald-400">ON</span>
+                </button>
+                <button id="dt-opt-plume" type="button" onclick="toggleDtOverlay('plume')" class="w-full px-2.5 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/50 text-xs font-semibold flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-1.5"><i data-lucide="cloud-fog" class="w-3.5 h-3.5"></i> กลุ่มฝุ่น PM2.5</span>
+                    <span class="text-[10px] text-emerald-400">ON</span>
+                </button>
+                <button id="dt-opt-hotspots" type="button" onclick="toggleDtOverlay('hotspots')" class="w-full px-2.5 py-1.5 rounded-xl bg-orange-500/25 border border-orange-400/50 text-xs font-semibold flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-1.5"><i data-lucide="flame" class="w-3.5 h-3.5"></i> จุดความร้อน</span>
+                    <span class="text-[10px] text-emerald-400">ON</span>
+                </button>
+            </div>
+
+            <!-- แถบ Timeline ด้านล่าง -->
+            <div class="dt-glass-panel absolute bottom-4 left-1/2 -translate-x-1/2 z-[600] w-[calc(100%-2rem)] max-w-2xl rounded-2xl p-3.5 text-white shadow-2xl">
+                <div class="flex items-center gap-3">
+                    <button id="dt-play-btn" type="button" onclick="toggleDtPlayback()" class="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shrink-0 shadow-lg cursor-pointer">
+                        <i id="dt-play-icon" data-lucide="play" class="w-4 h-4"></i>
+                    </button>
+                    <div class="flex-1 space-y-1">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-sky-400">จำลองการเคลื่อนตัวของฝุ่นล่วงหน้า 24 ชม.</span>
+                            <span id="dt-timeline-label" class="font-mono font-bold text-white tabular-nums">ปัจจุบัน (+0 ชม.)</span>
+                        </div>
+                        <input id="dt-timeline-slider" type="range" min="0" max="23" value="0" oninput="onTimelineInput(this.value)" class="timeline-slider w-full">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MOBILE SIDEBAR DRAWER                                                 -->
+    <!-- ===================================================================== -->
+    <div id="mobile-sidebar" class="fixed inset-0 z-[2500] hidden">
+        <div class="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onclick="closeMobileSidebar()"></div>
+        <div class="relative w-72 max-w-[85vw] h-full bg-white dark:bg-cyber-900 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                <span class="font-extrabold text-base text-slate-900 dark:text-white">CM-AIR Menu</span>
+                <button type="button" onclick="closeMobileSidebar()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-cyber-800 cursor-pointer"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="space-y-1.5">
+                <button type="button" onclick="navigateTo('overview'); closeMobileSidebar()" class="w-full px-3 py-2.5 rounded-xl text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-cyber-800 flex items-center gap-2.5 cursor-pointer"><i data-lucide="layout-dashboard" class="w-4 h-4 text-sky-500"></i> ภาพรวม & แผนที่ดาวเทียม</button>
+                <button type="button" onclick="navigateTo('forecast'); closeMobileSidebar()" class="w-full px-3 py-2.5 rounded-xl text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-cyber-800 flex items-center gap-2.5 cursor-pointer"><i data-lucide="calendar-days" class="w-4 h-4 text-sky-500"></i> พยากรณ์ 7 วัน</button>
+                <button type="button" onclick="navigateTo('shop'); closeMobileSidebar()" class="w-full px-3 py-2.5 rounded-xl text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-cyber-800 flex items-center gap-2.5 cursor-pointer"><i data-lucide="shopping-bag" class="w-4 h-4 text-emerald-500"></i> ร้านค้าป้องกันฝุ่น</button>
+                <button type="button" onclick="navigateTo('districts'); closeMobileSidebar()" class="w-full px-3 py-2.5 rounded-xl text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-cyber-800 flex items-center gap-2.5 cursor-pointer"><i data-lucide="table-2" class="w-4 h-4 text-sky-500"></i> 12 อำเภอเชียงใหม่</button>
+                <button type="button" onclick="openDigitalTwinRadar(); closeMobileSidebar()" class="w-full px-3 py-2.5 rounded-xl text-left text-sm font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-2.5 cursor-pointer"><i data-lucide="satellite" class="w-4 h-4"></i> เปิดเรดาร์ดาวเทียมเต็มจอ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: COMMAND PALETTE (⌘K)                                           -->
+    <!-- ===================================================================== -->
+    <div id="command-palette-modal" class="fixed inset-0 z-[2600] hidden items-start justify-center pt-16 px-4 bg-slate-950/60 backdrop-blur-sm">
+        <div class="bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+                <i data-lucide="search" class="w-4 h-4 text-sky-500"></i>
+                <input id="cmd-search-input" type="text" oninput="renderCommandResults()" placeholder="พิมพ์ชื่ออำเภอ หรือคำสั่ง เช่น ดาวเทียม, แผนที่, 7 วัน..."
+                    class="flex-1 bg-transparent text-sm focus:outline-none text-slate-900 dark:text-white">
+                <button type="button" onclick="closeCommandPalette()" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-cyber-800 text-[10px] font-mono cursor-pointer">ESC</button>
+            </div>
+            <div id="cmd-results-list" class="max-h-72 overflow-y-auto p-2 space-y-1 custom-scrollbar"></div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: REPORT SMOKE / FIRE CAMERA                                     -->
+    <!-- ===================================================================== -->
+    <div id="report-modal" class="fixed inset-0 z-[2600] hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+        <div class="bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold flex items-center gap-2 text-rose-500"><i data-lucide="camera" class="w-5 h-5"></i> แจ้งจุดเผา / ปัญหาฝุ่นควัน</h3>
+                <button type="button" onclick="closeReportModal()" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cyber-800 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <form onsubmit="submitReportForm(event)" class="space-y-3 text-xs sm:text-sm">
+                <div>
+                    <label class="block text-xs font-semibold mb-1">พื้นที่/อำเภอที่พบเหตุ</label>
+                    <select id="report-district-select" class="w-full rounded-xl bg-slate-100 dark:bg-cyber-800 border border-slate-200 dark:border-slate-700 px-3 py-2"></select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold mb-1">รายละเอียดสถานการณ์</label>
+                    <textarea id="report-desc" rows="3" required placeholder="ระบุลักษณะควัน จุดเผา หรือสถานที่ใกล้เคียง..." class="w-full rounded-xl bg-slate-100 dark:bg-cyber-800 border border-slate-200 dark:border-slate-700 px-3 py-2"></textarea>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold mb-1">แนบภาพถ่าย (ไม่บังคับ)</label>
+                    <input type="file" accept="image/*" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-sky-500/15 file:text-sky-500 file:font-semibold">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeReportModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-cyber-800 text-xs font-semibold cursor-pointer">ยกเลิก</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold cursor-pointer">ส่งรายงานเข้าศูนย์</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: SHOPPING CART                                                  -->
+    <!-- ===================================================================== -->
+    <div id="cart-modal" class="fixed inset-0 z-[2600] hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+        <div class="bg-white dark:bg-cyber-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                <h3 class="text-base font-bold flex items-center gap-2"><i data-lucide="shopping-cart" class="w-5 h-5 text-sky-500"></i> ตะกร้าอุปกรณ์ป้องกันฝุ่น</h3>
+                <button type="button" onclick="closeCartModal()" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cyber-800 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <div id="cart-items-list" class="max-h-64 overflow-y-auto space-y-2 custom-scrollbar"></div>
+            <div class="border-t border-slate-200 dark:border-slate-800 pt-3 flex items-center justify-between">
+                <span class="text-sm font-semibold">ยอดรวมทั้งหมด</span>
+                <strong id="cart-total-price" class="text-lg font-extrabold text-sky-500 tabular-nums">฿0</strong>
+            </div>
+            <button type="button" onclick="checkoutCart()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold transition cursor-pointer">ยืนยันคำสั่งซื้อ</button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- JAVASCRIPT ENGINE: Google Maps / Satellite + Open-Meteo + Digital Twin-->
+    <!-- ===================================================================== -->
+    <script>
+        /* =====================================================================
+         * 1. BASE DATA: 12 อำเภอหลักจังหวัดเชียงใหม่ + ข้อมูลจำลองเริ่มต้น
+         * ===================================================================== */
+        const CHIANG_MAI_DISTRICTS = [
+            { id: 'mueang', name: 'อ.เมืองเชียงใหม่', lat: 18.7883, lng: 98.9853, pm25: 34.5, pm10: 52.1, o3: 68, no2: 15, temp: 26, humidity: 52, wind: 11, uv: 6.8, hotspots: 2 },
+            { id: 'maerim', name: 'อ.แม่ริม', lat: 18.9136, lng: 98.9447, pm25: 38.2, pm10: 57.0, o3: 64, no2: 11, temp: 25, humidity: 56, wind: 9, uv: 6.5, hotspots: 3 },
+            { id: 'hangdong', name: 'อ.หางดง', lat: 18.6869, lng: 98.9192, pm25: 31.8, pm10: 47.4, o3: 62, no2: 12, temp: 27, humidity: 49, wind: 12, uv: 7.0, hotspots: 1 },
+            { id: 'sansai', name: 'อ.สันทราย', lat: 18.8891, lng: 99.0430, pm25: 36.0, pm10: 53.2, o3: 66, no2: 13, temp: 26, humidity: 53, wind: 10, uv: 6.7, hotspots: 2 },
+            { id: 'saraphi', name: 'อ.สารภี', lat: 18.7136, lng: 99.0355, pm25: 33.4, pm10: 49.5, o3: 65, no2: 14, temp: 27, humidity: 50, wind: 11, uv: 6.9, hotspots: 1 },
+            { id: 'sankamphaeng', name: 'อ.สันกำแพง', lat: 18.7450, lng: 99.1194, pm25: 29.5, pm10: 44.1, o3: 59, no2: 10, temp: 26, humidity: 54, wind: 13, uv: 6.6, hotspots: 1 },
+            { id: 'doisaket', name: 'อ.ดอยสะเก็ด', lat: 18.8714, lng: 99.1367, pm25: 41.6, pm10: 61.3, o3: 63, no2: 9, temp: 25, humidity: 58, wind: 8, uv: 6.3, hotspots: 4 },
+            { id: 'maetaeng', name: 'อ.แม่แตง', lat: 19.1208, lng: 98.9436, pm25: 46.8, pm10: 68.5, o3: 60, no2: 8, temp: 24, humidity: 60, wind: 7, uv: 6.2, hotspots: 5 },
+            { id: 'chiangdao', name: 'อ.เชียงดาว', lat: 19.3667, lng: 98.9667, pm25: 54.2, pm10: 78.0, o3: 58, no2: 7, temp: 22, humidity: 64, wind: 6, uv: 5.9, hotspots: 7 },
+            { id: 'fang', name: 'อ.ฝาง', lat: 19.9167, lng: 99.2167, pm25: 62.5, pm10: 88.2, o3: 55, no2: 8, temp: 23, humidity: 62, wind: 7, uv: 6.0, hotspots: 9 },
+            { id: 'chomthong', name: 'อ.จอมทอง', lat: 18.4175, lng: 98.6744, pm25: 24.8, pm10: 38.0, o3: 57, no2: 7, temp: 25, humidity: 57, wind: 14, uv: 6.8, hotspots: 1 },
+            { id: 'hot', name: 'อ.ฮอด', lat: 18.1917, lng: 98.6108, pm25: 49.0, pm10: 71.4, o3: 61, no2: 8, temp: 26, humidity: 51, wind: 9, uv: 7.1, hotspots: 6 }
+        ];
+
+        // พิกัดจุดความร้อนจำลอง (Hotspots) บนพื้นที่ภูเขาและแนวป่าเชียงใหม่
+        const HOTSPOT_COORDS = [
+            { lat: 19.42, lng: 98.88, name: 'แนวป่าเชียงดาวตะวันตก' },
+            { lat: 19.86, lng: 99.14, name: 'สันเขา อ.ฝาง' },
+            { lat: 19.18, lng: 98.85, name: 'ป่าสงวนแม่แตง' },
+            { lat: 18.92, lng: 99.21, name: 'แนวเขาดอยสะเก็ด' },
+            { lat: 18.23, lng: 98.54, name: 'พื้นที่เกษตร อ.ฮอด' },
+            { lat: 18.82, lng: 98.89, name: 'เชิงดอยสุเทพ-ปุย' }
+        ];
+
+        // รายการสินค้าป้องกันฝุ่น PM2.5
+        const SHOP_PRODUCTS = [
+            { id: 'p1', name: 'หน้ากาก N95 วาล์วระบายอากาศ (แพ็ค 10 ชิ้น)', price: 390, tag: 'กรอง PM2.5 99%', icon: 'shield' },
+            { id: 'p2', name: 'เครื่องฟอกอากาศ HEPA H13 Smart Wi-Fi', price: 3890, tag: 'ห้องขนาด 45 ตร.ม.', icon: 'wind' },
+            { id: 'p3', name: 'เครื่องวัดฝุ่น PM2.5 เลเซอร์พกพา Digital', price: 1290, tag: 'วัดค่าเรียลไทม์', icon: 'gauge' },
+            { id: 'p4', name: 'ไส้กรองอากาศ True HEPA + คาร์บอน', price: 790, tag: 'กรองควันไฟป่า', icon: 'layers' }
+        ];
+
+        /* =====================================================================
+         * 2. MAP TILE PROVIDERS (Google Maps & ดาวเทียมความละเอียดสูง ภาษาไทย)
+         * ===================================================================== */
+        const MAP_TILE_PROVIDERS = {
+            googleHybrid: {
+                name: 'Google ดาวเทียม + ถนน',
+                url: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=th',
+                options: {
+                    subdomains: ['0', '1', '2', '3'],
+                    maxZoom: 20,
+                    attribution: '&copy; Google Maps Satellite'
+                }
+            },
+            googleSatellite: {
+                name: 'Google ดาวเทียมล้วน',
+                url: 'https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}&hl=th',
+                options: {
+                    subdomains: ['0', '1', '2', '3'],
+                    maxZoom: 20,
+                    attribution: '&copy; Google Satellite Imagery'
+                }
+            },
+            googleRoadmap: {
+                name: 'Google Maps (ถนน)',
+                url: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=th',
+                options: {
+                    subdomains: ['0', '1', '2', '3'],
+                    maxZoom: 20,
+                    attribution: '&copy; Google Maps'
+                }
+            },
+            googleTerrain: {
+                name: 'Google ภูมิประเทศ',
+                url: 'https://mt{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}&hl=th',
+                options: {
+                    subdomains: ['0', '1', '2', '3'],
+                    maxZoom: 20,
+                    attribution: '&copy; Google Terrain'
+                }
+            },
+            esriSatellite: {
+                name: 'Esri ดาวเทียมความละเอียดสูง',
+                url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                options: {
+                    maxZoom: 19,
+                    attribution: '&copy; Esri World Imagery'
+                }
+            }
+        };
+
+        /* =====================================================================
+         * 3. APPLICATION STATE
+         * ===================================================================== */
+        let currentDistrictId = 'mueang';
+        let activeTab = 'overview';
+        let displayMode = 'basic';
+        let cart = [];
+
+        // ตัวแปรแผนที่หน้าหลัก (Hub Map)
+        let hubMap = null;
+        let hubBaseLayer = null;
+        let hubActiveLayerKey = 'googleHybrid';
+        let hubMarkersLayer = null;
+        let hubHeatLayer = null;
+        let hubHotspotLayer = null;
+        let userGpsMarker = null;
+        let hubOverlays = { heat: true, hotspots: true };
+        let tileErrorCounter = 0;
+
+        // ตัวแปรแผนที่ Digital Twin เต็มจอ
+        let dtMap = null;
+        let dtBaseLayer = null;
+        let dtActiveLayerKey = 'googleHybrid';
+        let dtMarkersLayer = null;
+        let dtHotspotsLayer = null;
+        let dtOverlays = { wind: true, plume: true, hotspots: true };
+        let dtAnimFrame = null;
+        let dtParticles = [];
+        let dtTimelineHour = 0;
+        let dtPlayInterval = null;
+
+        // ตัวแปรกราฟ Chart.js
+        let hourlyChart = null;
+        let forecastChart = null;
+
+        /* =====================================================================
+         * 4. HELPER FUNCTIONS: สีและระดับคุณภาพอากาศ PM2.5 (มาตรฐานไทย)
+         * ===================================================================== */
+        function getPmStatus(pm) {
+            if (pm <= 15) return { label: 'ดีมาก', color: '#06b6d4', badgeBg: 'bg-cyan-500', aqi: Math.round(pm * 2.2), advice: 'อากาศบริสุทธิ์ เหมาะสำหรับกิจกรรมกลางแจ้งและการออกกำลังกายทุกชนิด' };
+            if (pm <= 25) return { label: 'ดี', color: '#22c55e', badgeBg: 'bg-emerald-500', aqi: Math.round(33 + (pm - 15) * 2.5), advice: 'คุณภาพอากาศดี สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ' };
+            if (pm <= 37.5) return { label: 'ปานกลาง', color: '#eab308', badgeBg: 'bg-amber-500', aqi: Math.round(58 + (pm - 25) * 3.2), advice: 'ประชาชนทั่วไปทำกิจกรรมกลางแจ้งได้ กลุ่มเสี่ยงควรสังเกตอาการและเตรียมหน้ากาก PM2.5' };
+            if (pm <= 75) return { label: 'เริ่มมีผลกระทบ', color: '#f97316', badgeBg: 'bg-orange-500', aqi: Math.round(101 + (pm - 37.5) * 1.4), advice: 'ควรสวมหน้ากาก N95 ทุกครั้งที่ออกนอกอาคาร ลดกิจกรรมกลางแจ้ง และเปิดเครื่องฟอกอากาศ' };
+            return { label: 'มีผลกระทบสูง', color: '#ef4444', badgeBg: 'bg-rose-600', aqi: Math.round(155 + (pm - 75) * 1.2), advice: 'งดกิจกรรมกลางแจ้งทุกชนิด ปิดประตูหน้าต่างให้มิดชิด เปิดเครื่องฟอกอากาศและสวมหน้ากาก N95' };
+        }
+
+        function getSelectedDistrict() {
+            return CHIANG_MAI_DISTRICTS.find(d => d.id === currentDistrictId) || CHIANG_MAI_DISTRICTS[0];
+        }
+
+        function setProgress(percent) {
+            const bar = document.getElementById('global-progress-bar');
+            if (!bar) return;
+            bar.style.width = percent + '%';
+            if (percent >= 100) {
+                setTimeout(() => { bar.style.width = '0%'; }, 420);
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-400',
+                error: 'bg-rose-600 text-white border-rose-400',
+                warning: 'bg-amber-600 text-white border-amber-400',
+                info: 'bg-slate-900 text-white border-sky-500/60'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium flex items-center justify-between gap-3 animate-enter ${colors[type] || colors.info}`;
+            el.innerHTML = `<span>${message}</span><button type="button" class="opacity-80 hover:opacity-100 cursor-pointer" onclick="this.parentElement.remove()">✕</button>`;
+            container.appendChild(el);
+            setTimeout(() => { if (el.parentElement) el.remove(); }, 4200);
+        }
+
+        /* =====================================================================
+         * 5. HUB MAP ENGINE (เชื่อมต่อ Google Maps & ดาวเทียมแบบแก้บั๊กแผนที่ว่าง)
+         * ===================================================================== */
+        function initHubMap() {
+            const mapEl = document.getElementById('pm-map');
+            if (!mapEl || typeof L === 'undefined') {
+                console.error('Leaflet library or #pm-map not available');
+                return;
+            }
+
+            try {
+                // สร้างแผนที่ศูนย์กลางจังหวัดเชียงใหม่
+                hubMap = L.map('pm-map', {
+                    center: [18.88, 98.98],
+                    zoom: 10,
+                    zoomControl: true,
+                    scrollWheelZoom: true
+                });
+
+                // สร้าง Layer Groups สำหรับจัดระเบียบหมุด รัศมีฝุ่น และจุดความร้อน
+                hubHeatLayer = L.layerGroup().addTo(hubMap);
+                hubHotspotLayer = L.layerGroup().addTo(hubMap);
+                hubMarkersLayer = L.layerGroup().addTo(hubMap);
+
+                // โหลดชั้นแผนที่ Google Hybrid Satellite เป็นค่าเริ่มต้น
+                switchHubMapLayer('googleHybrid', false);
+
+                // วาดหมุด 12 อำเภอและจุดความร้อน
+                renderHubMapData();
+
+                // แก้ปัญหาแผนที่แสดงไม่เต็มหรือเป็นสีเทาเมื่อเปิดเว็บ/ย่อขยายหน้าจอ
+                const resizeObserver = new ResizeObserver(() => {
+                    if (hubMap) hubMap.invalidateSize();
+                });
+                resizeObserver.observe(mapEl);
+                setTimeout(() => { if (hubMap) hubMap.invalidateSize(); }, 250);
+            } catch (err) {
+                console.error('Map init error:', err);
+                showToast('เกิดข้อผิดพลาดในการสร้างแผนที่ กำลังลองเชื่อมต่อใหม่...', 'warning');
+            }
+        }
+
+        /**
+         * สลับชั้นแผนที่หน้าหลักระหว่าง Google Hybrid / Satellite / Roadmap / Terrain / Esri
+         */
+        function switchHubMapLayer(layerKey, notify = true) {
+            if (!hubMap || !MAP_TILE_PROVIDERS[layerKey]) return;
+            const cfg = MAP_TILE_PROVIDERS[layerKey];
+
+            if (hubBaseLayer) {
+                hubMap.removeLayer(hubBaseLayer);
+            }
+
+            tileErrorCounter = 0;
+            hubBaseLayer = L.tileLayer(cfg.url, cfg.options);
+
+            // ระบบตรวจจับอัตโนมัติ: หากเครือข่ายบล็อก Google Tiles ให้สลับไป Esri ดาวเทียมให้อัตโนมัติ
+            hubBaseLayer.on('tileerror', () => {
+                tileErrorCounter++;
+                if (tileErrorCounter === 6 && layerKey !== 'esriSatellite') {
+                    showToast('การโหลดภาพ Google Tile ช้า ระบบสลับไปใช้ดาวเทียมสำรอง Esri ให้ทันที', 'warning');
+                    switchHubMapLayer('esriSatellite', false);
+                }
+            });
+
+            hubBaseLayer.addTo(hubMap);
+            hubActiveLayerKey = layerKey;
+
+            // อัปเดต Badge และปุ่ม Active
+            const badge = document.getElementById('hub-map-provider-badge');
+            if (badge) badge.textContent = cfg.name;
+
+            document.querySelectorAll('.hub-layer-btn').forEach(btn => {
+                const isActive = btn.dataset.mapLayer === layerKey;
+                btn.className = isActive
+                    ? 'hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/25'
+                    : 'hub-layer-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border bg-slate-100 dark:bg-cyber-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-cyber-700';
+            });
+
+            if (notify) {
+                showToast(`เปลี่ยนแผนที่เป็น: ${cfg.name}`, 'info');
+            }
+        }
+
+        /**
+         * วาดหมุด PM2.5 ของทั้ง 12 อำเภอ + รัศมีกลุ่มฝุ่น + จุดความร้อนลงบนแผนที่
+         */
+        function renderHubMapData() {
+            if (!hubMap || !hubMarkersLayer) return;
+
+            hubMarkersLayer.clearLayers();
+            hubHeatLayer.clearLayers();
+            hubHotspotLayer.clearLayers();
+
+            CHIANG_MAI_DISTRICTS.forEach(d => {
+                const st = getPmStatus(d.pm25);
+                const isSelected = d.id === currentDistrictId;
+
+                // 1. รัศมีกลุ่มฝุ่น (Circle Overlay)
+                if (hubOverlays.heat) {
+                    L.circle([d.lat, d.lng], {
+                        radius: 6500 + (d.pm25 * 95),
+                        color: st.color,
+                        weight: 1,
+                        fillColor: st.color,
+                        fillOpacity: 0.24
+                    }).addTo(hubHeatLayer);
+                }
+
+                // 2. หมุดตัวเลข PM2.5 ของแต่ละอำเภอ
+                const iconHtml = `
+                    <div class="marker-pin ${isSelected ? 'selected' : ''}" style="width:46px; height:46px; background:${st.color};">
+                        <span style="font-size:13px;">${Math.round(d.pm25)}</span>
+                        <span style="font-size:8px; opacity:0.92;">µg/m³</span>
+                    </div>
+                `;
+                const icon = L.divIcon({
+                    className: 'custom-pm-marker',
+                    html: iconHtml,
+                    iconSize: [46, 46],
+                    iconAnchor: [23, 23]
+                });
+
+                const marker = L.marker([d.lat, d.lng], { icon }).addTo(hubMarkersLayer);
+                marker.bindPopup(`
+                    <div class="min-w-[190px] space-y-1.5 p-0.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <strong class="text-sm font-bold">${d.name}</strong>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold text-white" style="background:${st.color}">${st.label}</span>
+                        </div>
+                        <div class="text-xs space-y-0.5 opacity-90">
+                            <div>PM2.5: <strong>${d.pm25.toFixed(1)} µg/m³</strong> (AQI ${st.aqi})</div>
+                            <div>อุณหภูมิ: <strong>${d.temp}°C</strong> • ลม: <strong>${d.wind} กม./ชม.</strong></div>
+                        </div>
+                        <a href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener noreferrer"
+                           class="inline-block mt-1 text-[11px] font-bold text-sky-500 hover:underline">
+                           เปิดพิกัดใน Google Maps ↗
+                        </a>
+                    </div>
+                `);
+
+                marker.on('click', () => {
+                    selectDistrict(d.id, false);
+                });
+            });
+
+            // 3. จุดความร้อน (Hotspots)
+            if (hubOverlays.hotspots) {
+                HOTSPOT_COORDS.forEach(hs => {
+                    const hsIcon = L.divIcon({
+                        className: 'custom-pm-marker',
+                        html: `<div class="hotspot-dot" title="${hs.name}"></div>`,
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7]
+                    });
+                    L.marker([hs.lat, hs.lng], { icon: hsIcon })
+                        .bindPopup(`<div class="text-xs"><strong>🔥 จุดความร้อน (Hotspot)</strong><br>${hs.name}</div>`)
+                        .addTo(hubHotspotLayer);
+                });
+            }
+        }
+
+        function toggleHubOverlay(type) {
+            hubOverlays[type] = !hubOverlays[type];
+            const btn = document.getElementById(type === 'heat' ? 'toggle-heat-btn' : 'toggle-hotspot-btn');
+            if (btn) {
+                btn.style.opacity = hubOverlays[type] ? '1' : '0.45';
+            }
+            renderHubMapData();
+        }
+
+        function fitAllDistricts() {
+            if (!hubMap) return;
+            const bounds = L.latLngBounds(CHIANG_MAI_DISTRICTS.map(d => [d.lat, d.lng]));
+            hubMap.fitBounds(bounds, { padding: [40, 40] });
+        }
+
+        /* =====================================================================
+         * 6. DIGITAL TWIN FULL-SCREEN SATELLITE RADAR & WIND CANVAS
+         * ===================================================================== */
+        function openDigitalTwinRadar() {
+            const screen = document.getElementById('digital-twin-screen');
+            screen.classList.remove('hidden');
+            screen.classList.add('flex');
+
+            if (!dtMap && typeof L !== 'undefined') {
+                dtMap = L.map('dt-weather-map', {
+                    center: [18.92, 98.98],
+                    zoom: 9,
+                    zoomControl: true
+                });
+                dtMarkersLayer = L.layerGroup().addTo(dtMap);
+                dtHotspotsLayer = L.layerGroup().addTo(dtMap);
+                switchDtMapLayer('googleHybrid', false);
+                dtMap.on('move zoom', () => renderDtCanvasFrame());
+            }
+
+            setTimeout(() => {
+                if (dtMap) {
+                    dtMap.invalidateSize();
+                    renderDtMarkers();
+                    initDtParticles();
+                    startDtAnimation();
+                }
+            }, 180);
+        }
+
+        function closeDigitalTwinRadar() {
+            const screen = document.getElementById('digital-twin-screen');
+            screen.classList.add('hidden');
+            screen.classList.remove('flex');
+            stopDtAnimation();
+            if (dtPlayInterval) {
+                clearInterval(dtPlayInterval);
+                dtPlayInterval = null;
+                updatePlayButtonUI(false);
+            }
+            if (hubMap) setTimeout(() => hubMap.invalidateSize(), 150);
+        }
+
+        function switchDtMapLayer(layerKey, notify = true) {
+            if (!dtMap || !MAP_TILE_PROVIDERS[layerKey]) return;
+            const cfg = MAP_TILE_PROVIDERS[layerKey];
+            if (dtBaseLayer) dtMap.removeLayer(dtBaseLayer);
+            dtBaseLayer = L.tileLayer(cfg.url, cfg.options).addTo(dtMap);
+            dtActiveLayerKey = layerKey;
+
+            document.querySelectorAll('.dt-layer-btn').forEach(btn => {
+                const isActive = btn.dataset.dtLayer === layerKey;
+                btn.className = isActive
+                    ? 'dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-sky-500 text-white border-sky-400'
+                    : 'dt-layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700';
+            });
+            if (notify) showToast(`เรดาร์ดาวเทียม: ${cfg.name}`, 'info');
+        }
+
+        function renderDtMarkers() {
+            if (!dtMap || !dtMarkersLayer) return;
+            dtMarkersLayer.clearLayers();
+            dtHotspotsLayer.clearLayers();
+
+            // คำนวณค่าจำลองตามชั่วโมง Timeline
+            const factor = 1 + Math.sin((dtTimelineHour / 24) * Math.PI * 2) * 0.22;
+
+            CHIANG_MAI_DISTRICTS.forEach(d => {
+                const pmNow = Math.max(8, d.pm25 * factor);
+                const st = getPmStatus(pmNow);
+                const isActive = d.id === currentDistrictId;
+                const pillIcon = L.divIcon({
+                    className: 'station-marker-wrap',
+                    html: `<div class="station-pill ${isActive ? 'active-pin' : ''}" style="background:${st.color};">${d.name.replace('อ.', '')} • ${Math.round(pmNow)}</div>`,
+                    iconSize: [110, 26],
+                    iconAnchor: [55, 13]
+                });
+                L.marker([d.lat, d.lng], { icon: pillIcon })
+                    .on('click', () => {
+                        selectDistrict(d.id, false);
+                        renderDtMarkers();
+                    })
+                    .addTo(dtMarkersLayer);
+            });
+
+            if (dtOverlays.hotspots) {
+                HOTSPOT_COORDS.forEach(hs => {
+                    const hsIcon = L.divIcon({
+                        className: 'station-marker-wrap',
+                        html: `<div class="hotspot-dot"></div>`,
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7]
+                    });
+                    L.marker([hs.lat, hs.lng], { icon: hsIcon }).addTo(dtHotspotsLayer);
+                });
+            }
+        }
+
+        function initDtParticles() {
+            const canvas = document.getElementById('dt-weather-canvas');
+            if (!canvas) return;
+            canvas.width = canvas.offsetWidth || window.innerWidth;
+            canvas.height = canvas.offsetHeight || window.innerHeight;
+            dtParticles = Array.from({ length: 120 }, () => ({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                speed: 0.9 + Math.random() * 1.8,
+                len: 14 + Math.random() * 24,
+                alpha: 0.25 + Math.random() * 0.5
+            }));
+        }
+
+        function renderDtCanvasFrame() {
+            const canvas = document.getElementById('dt-weather-canvas');
+            if (!canvas || !dtMap) return;
+            const ctx = canvas.getContext('2d');
+            if (canvas.width !== canvas.offsetWidth || canvas.height !== canvas.offsetHeight) {
+                canvas.width = canvas.offsetWidth;
+                canvas.height = canvas.offsetHeight;
+            }
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. วาดกลุ่มหมอกควัน PM2.5 เหนือพิกัดจริงของแต่ละอำเภอ
+            if (dtOverlays.plume) {
+                const factor = 1 + Math.sin((dtTimelineHour / 24) * Math.PI * 2) * 0.22;
+                CHIANG_MAI_DISTRICTS.forEach(d => {
+                    const pt = dtMap.latLngToContainerPoint([d.lat, d.lng]);
+                    const pmNow = d.pm25 * factor;
+                    const st = getPmStatus(pmNow);
+                    const radius = 38 + pmNow * 0.85;
+                    const grad = ctx.createRadialGradient(pt.x, pt.y, 4, pt.x, pt.y, radius);
+                    grad.addColorStop(0, st.color + '55');
+                    grad.addColorStop(1, st.color + '00');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            // 2. วาดเส้นกระแสลมพัดผ่านแอ่งเชียงใหม่
+            if (dtOverlays.wind) {
+                const windAngle = -0.35 + (dtTimelineHour * 0.04);
+                const vx = Math.cos(windAngle);
+                const vy = Math.sin(windAngle);
+                ctx.lineWidth = 1.4;
+                dtParticles.forEach(p => {
+                    ctx.strokeStyle = `rgba(186, 230, 253, ${p.alpha})`;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p.x - vx * p.len, p.y - vy * p.len);
+                    ctx.stroke();
+
+                    p.x += vx * p.speed;
+                    p.y += vy * p.speed;
+                    if (p.x > canvas.width + 20) p.x = -20;
+                    if (p.x < -20) p.x = canvas.width + 20;
+                    if (p.y > canvas.height + 20) p.y = -20;
+                    if (p.y < -20) p.y = canvas.height + 20;
+                });
+            }
+        }
+
+        function startDtAnimation() {
+            stopDtAnimation();
+            const loop = () => {
+                renderDtCanvasFrame();
+                dtAnimFrame = requestAnimationFrame(loop);
+            };
+            dtAnimFrame = requestAnimationFrame(loop);
+        }
+
+        function stopDtAnimation() {
+            if (dtAnimFrame) {
+                cancelAnimationFrame(dtAnimFrame);
+                dtAnimFrame = null;
+            }
+        }
+
+        function toggleDtOverlay(key) {
+            dtOverlays[key] = !dtOverlays[key];
+            const btn = document.getElementById('dt-opt-' + key);
+            if (btn) {
+                const statusSpan = btn.querySelector('span:last-child');
+                statusSpan.textContent = dtOverlays[key] ? 'ON' : 'OFF';
+                statusSpan.className = dtOverlays[key] ? 'text-[10px] text-emerald-400' : 'text-[10px] text-slate-400';
+                btn.style.opacity = dtOverlays[key] ? '1' : '0.55';
+            }
+            if (key === 'hotspots') renderDtMarkers();
+        }
+
+        function onTimelineInput(val) {
+            dtTimelineHour = Number(val);
+            const label = document.getElementById('dt-timeline-label');
+            if (label) label.textContent = dtTimelineHour === 0 ? 'ปัจจุบัน (+0 ชม.)' : `พยากรณ์ (+${dtTimelineHour} ชม.)`;
+            renderDtMarkers();
+        }
+
+        function updatePlayButtonUI(isPlaying) {
+            const icon = document.getElementById('dt-play-icon');
+            if (icon) {
+                icon.setAttribute('data-lucide', isPlaying ? 'pause' : 'play');
+                lucide.createIcons();
+            }
+        }
+
+        function toggleDtPlayback() {
+            if (dtPlayInterval) {
+                clearInterval(dtPlayInterval);
+                dtPlayInterval = null;
+                updatePlayButtonUI(false);
+            } else {
+                updatePlayButtonUI(true);
+                dtPlayInterval = setInterval(() => {
+                    dtTimelineHour = (dtTimelineHour + 1) % 24;
+                    const slider = document.getElementById('dt-timeline-slider');
+                    if (slider) slider.value = dtTimelineHour;
+                    onTimelineInput(dtTimelineHour);
+                }, 900);
+            }
+        }
+
+        /* =====================================================================
+         * 7. LIVE API SYNC (Open-Meteo Air Quality & Weather พร้อม Fallback)
+         * ===================================================================== */
+        async function fetchAllData(showNotification = false) {
+            setProgress(25);
+            try {
+                const lats = CHIANG_MAI_DISTRICTS.map(d => d.lat).join(',');
+                const lngs = CHIANG_MAI_DISTRICTS.map(d => d.lng).join(',');
+
+                const [aqRes, wxRes] = await Promise.all([
+                    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lngs}&current=pm2_5,pm10,ozone,nitrogen_dioxide&timezone=Asia%2FBangkok`),
+                    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,uv_index&timezone=Asia%2FBangkok`)
+                ]);
+
+                setProgress(70);
+                if (!aqRes.ok || !wxRes.ok) throw new Error('API response error');
+
+                const aqJson = await aqRes.json();
+                const wxJson = await wxRes.json();
+                const aqArr = Array.isArray(aqJson) ? aqJson : [aqJson];
+                const wxArr = Array.isArray(wxJson) ? wxJson : [wxJson];
+
+                CHIANG_MAI_DISTRICTS.forEach((d, idx) => {
+                    const aq = aqArr[idx]?.current;
+                    const wx = wxArr[idx]?.current;
+                    if (aq && typeof aq.pm2_5 === 'number') {
+                        d.pm25 = Number(aq.pm2_5.toFixed(1));
+                        d.pm10 = Number((aq.pm10 || d.pm10).toFixed(1));
+                        d.o3 = Math.round(aq.ozone || d.o3);
+                        d.no2 = Number((aq.nitrogen_dioxide || d.no2).toFixed(1));
+                    }
+                    if (wx && typeof wx.temperature_2m === 'number') {
+                        d.temp = Math.round(wx.temperature_2m);
+                        d.humidity = Math.round(wx.relative_humidity_2m || d.humidity);
+                        d.wind = Math.round(wx.wind_speed_10m || d.wind);
+                        d.uv = Number((wx.uv_index ?? d.uv).toFixed(1));
+                    }
+                });
+
+                document.getElementById('error-banner').classList.add('hidden');
+                document.getElementById('data-source-label').textContent = 'ซิงค์ข้อมูลจริง Open-Meteo API ครบ 12 อำเภอแล้ว';
+                if (showNotification) showToast('อัปเดตข้อมูลฝุ่นและอากาศเรียลไทม์สำเร็จ', 'success');
+            } catch (err) {
+                console.warn('Using fallback Chiang Mai telemetry:', err);
+                document.getElementById('error-banner').classList.remove('hidden');
+                document.getElementById('data-source-label').textContent = 'แสดงผลข้อมูลจำลองเชียงใหม่ (Demo Telemetry)';
+            } finally {
+                const nowStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                document.getElementById('last-updated-time').textContent = `อัปเดตล่าสุด: ${nowStr} น.`;
+                updateAllUI();
+                setProgress(100);
+            }
+        }
+
+        /* =====================================================================
+         * 8. UI RENDERING & STATE SYNCHRONIZATION
+         * ===================================================================== */
+        function selectDistrict(districtId, flyToMap = true) {
+            currentDistrictId = districtId;
+            const d = getSelectedDistrict();
+            const comboInput = document.getElementById('district-combobox-input');
+            if (comboInput) comboInput.value = d.name;
+
+            updateAllUI();
+
+            if (flyToMap && hubMap) {
+                hubMap.flyTo([d.lat, d.lng], 12, { duration: 1.0 });
+            }
+        }
+
+        function updateAllUI() {
+            const d = getSelectedDistrict();
+            const st = getPmStatus(d.pm25);
+
+            // Header Weather & Popover
+            document.getElementById('header-temp').textContent = `${d.temp}°C`;
+            document.getElementById('header-weather-sub').textContent = `ชื้น ${d.humidity}% • ${d.name.replace('อ.', '')}`;
+            document.getElementById('popover-weather-district').textContent = d.name;
+            document.getElementById('pop-feels-like').textContent = `${d.temp + 1}°C`;
+            document.getElementById('pop-humidity').textContent = `${d.humidity}%`;
+            document.getElementById('pop-wind').textContent = `${d.wind} กม./ชม.`;
+            document.getElementById('pop-uv').textContent = `${d.uv}`;
+
+            // Detail Panel
+            document.getElementById('selected-district-name').textContent = d.name;
+            document.getElementById('selected-district-coords').textContent = `${d.lat.toFixed(4)}° N, ${d.lng.toFixed(4)}° E`;
+            document.getElementById('selected-pm25-value').textContent = d.pm25.toFixed(1);
+            document.getElementById('selected-aqi-value').textContent = st.aqi;
+            document.getElementById('selected-aqi-value').style.color = st.color;
+
+            const badge = document.getElementById('selected-status-badge');
+            badge.textContent = st.label;
+            badge.style.backgroundColor = st.color;
+
+            document.getElementById('selected-hotspot-badge').innerHTML = `<i data-lucide="flame" class="w-3 h-3"></i> ${d.hotspots} จุดความร้อนใกล้เคียง`;
+            document.getElementById('detail-temp').textContent = `${d.temp}°C`;
+            document.getElementById('detail-humidity').textContent = `${d.humidity}%`;
+            document.getElementById('detail-wind').textContent = `${d.wind} กม./ชม.`;
+            document.getElementById('detail-uv').textContent = `${d.uv}`;
+            document.getElementById('adv-pm10').textContent = d.pm10.toFixed(1);
+            document.getElementById('adv-o3').textContent = d.o3;
+            document.getElementById('adv-no2').textContent = d.no2;
+            document.getElementById('health-advice-text').textContent = st.advice;
+            document.getElementById('chart-district-label').textContent = d.name;
+            document.getElementById('forecast-district-title').textContent = d.name;
+
+            // ลิงก์เปิด Google Maps โดยตรงตรงพิกัดอำเภอที่เลือก (โหมดดาวเทียม)
+            const gmapsLink = document.getElementById('open-google-maps-link');
+            if (gmapsLink) {
+                gmapsLink.href = `https://www.google.com/maps/@${d.lat},${d.lng},13z/data=!3m1!1e3`;
+            }
+
+            renderTopDistricts();
+            renderHubMapData();
+            renderHourlyChart();
+            renderForecastView();
+            renderDistrictsTable();
+            lucide.createIcons();
+        }
+
+        function renderTopDistricts() {
+            const container = document.getElementById('top-districts-list');
+            const sorted = [...CHIANG_MAI_DISTRICTS].sort((a, b) => b.pm25 - a.pm25).slice(0, 5);
+            container.innerHTML = sorted.map((d, i) => {
+                const st = getPmStatus(d.pm25);
+                const isSel = d.id === currentDistrictId;
+                return `
+                    <button type="button" onclick="selectDistrict('${d.id}', true)"
+                        class="w-full p-2.5 rounded-xl flex items-center justify-between text-xs border transition cursor-pointer ${isSel ? 'bg-sky-500/10 border-sky-500/40' : 'bg-slate-50 dark:bg-cyber-800/60 border-slate-100 dark:border-slate-800 hover:border-sky-500/40'}">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-md bg-slate-200 dark:bg-cyber-950 font-bold flex items-center justify-center text-[10px]">${i + 1}</span>
+                            <span class="font-semibold text-slate-800 dark:text-slate-100">${d.name}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-extrabold tabular-nums">${d.pm25.toFixed(1)}</span>
+                            <span class="w-2.5 h-2.5 rounded-full" style="background:${st.color}"></span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        /* =====================================================================
+         * 9. CHARTS (Hourly 24H & Forecast 7 Days)
+         * ===================================================================== */
+        function renderHourlyChart() {
+            const ctx = document.getElementById('hourly-pm-chart');
+            if (!ctx || typeof Chart === 'undefined') return;
+            const d = getSelectedDistrict();
+            const isDark = document.documentElement.classList.contains('dark');
+            const textColor = isDark ? '#94a3b8' : '#475569';
+            const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)';
+
+            const labels = [];
+            const pmSeries = [];
+            const tempSeries = [];
+            const baseHour = new Date().getHours();
+
+            for (let i = 0; i < 24; i++) {
+                const h = (baseHour + i) % 24;
+                labels.push(`${String(h).padStart(2, '0')}:00`);
+                // จำลองรูปแบบฝุ่นเชียงใหม่ (สูงช่วงเช้าตรู่และค่ำ ต่ำช่วงบ่าย)
+                const diurnal = Math.cos(((h - 7) / 24) * Math.PI * 2) * 0.25;
+                pmSeries.push(Number(Math.max(8, d.pm25 * (1 + diurnal)).toFixed(1)));
+                const tempWave = -Math.cos(((h - 4) / 24) * Math.PI * 2) * 5;
+                tempSeries.push(Math.round(d.temp + tempWave));
+            }
+
+            if (hourlyChart) hourlyChart.destroy();
+            hourlyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'PM2.5 (µg/m³)',
+                            data: pmSeries,
+                            borderColor: '#38bdf8',
+                            backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                            fill: true,
+                            tension: 0.38,
+                            borderWidth: 2.5,
+                            pointRadius: 2.5,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'เกณฑ์มาตรฐาน 37.5',
+                            data: Array(24).fill(37.5),
+                            borderColor: '#f97316',
+                            borderDash: [6, 5],
+                            borderWidth: 1.5,
+                            pointRadius: 0,
+                            fill: false,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'อุณหภูมิ (°C)',
+                            data: tempSeries,
+                            borderColor: '#fbbf24',
+                            borderWidth: 2,
+                            tension: 0.35,
+                            pointRadius: 0,
+                            fill: false,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { labels: { color: textColor, font: { family: 'Prompt', size: 11 } } }
+                    },
+                    scales: {
+                        x: { ticks: { color: textColor, maxTicksLimit: 12 }, grid: { color: gridColor } },
+                        y: { position: 'left', ticks: { color: textColor }, grid: { color: gridColor }, title: { display: true, text: 'µg/m³', color: textColor } },
+                        y1: { position: 'right', ticks: { color: '#fbbf24' }, grid: { drawOnChartArea: false }, title: { display: true, text: '°C', color: '#fbbf24' } }
+                    }
+                }
+            });
+        }
+
+        function renderForecastView() {
+            const d = getSelectedDistrict();
+            const grid = document.getElementById('forecast-cards-grid');
+            const dayNames = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+            const today = new Date();
+            const days = [];
+
+            for (let i = 0; i < 7; i++) {
+                const dt = new Date(today);
+                dt.setDate(today.getDate() + i);
+                const pm = Number(Math.max(12, d.pm25 + Math.sin(i * 1.1) * 9 - i * 0.6).toFixed(1));
+                const st = getPmStatus(pm);
+                days.push({
+                    label: i === 0 ? 'วันนี้' : `${dayNames[dt.getDay()]} ${dt.getDate()}/${dt.getMonth() + 1}`,
+                    pm,
+                    st,
+                    maxT: d.temp + 4 + (i % 3),
+                    minT: d.temp - 6 + (i % 2),
+                    rain: [10, 15, 25, 40, 20, 10, 15][i]
+                });
+            }
+
+            grid.innerHTML = days.map(day => `
+                <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-2 shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">${day.label}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold text-white" style="background:${day.st.color}">${day.st.label}</span>
+                    </div>
+                    <div class="my-1">
+                        <div class="text-2xl font-black tabular-nums">${day.pm}</div>
+                        <div class="text-[10px] text-slate-400">PM2.5 (µg/m³)</div>
+                    </div>
+                    <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span class="font-semibold tabular-nums">${day.maxT}° / <span class="text-slate-400">${day.minT}°</span></span>
+                        <span class="text-sky-500 font-semibold">💧 ${day.rain}%</span>
+                    </div>
+                </div>
+            `).join('');
+
+            const ctx = document.getElementById('forecast-7day-chart');
+            if (!ctx || typeof Chart === 'undefined') return;
+            const isDark = document.documentElement.classList.contains('dark');
+            const textColor = isDark ? '#94a3b8' : '#475569';
+            if (forecastChart) forecastChart.destroy();
+            forecastChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: days.map(x => x.label),
+                    datasets: [{
+                        label: 'คาดการณ์ PM2.5 เฉลี่ย (µg/m³)',
+                        data: days.map(x => x.pm),
+                        backgroundColor: days.map(x => x.st.color + 'cc'),
+                        borderColor: days.map(x => x.st.color),
+                        borderWidth: 2,
+                        borderRadius: 10
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: textColor } } },
+                    scales: {
+                        x: { ticks: { color: textColor } },
+                        y: { ticks: { color: textColor }, beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        /* =====================================================================
+         * 10. DISTRICTS TABLE & SHOP & CART
+         * ===================================================================== */
+        function renderDistrictsTable() {
+            const q = (document.getElementById('district-table-search')?.value || '').trim().toLowerCase();
+            const tbody = document.getElementById('districts-table-body');
+            if (!tbody) return;
+
+            const filtered = CHIANG_MAI_DISTRICTS
+                .filter(d => d.name.toLowerCase().includes(q))
+                .sort((a, b) => b.pm25 - a.pm25);
+
+            tbody.innerHTML = filtered.map(d => {
+                const st = getPmStatus(d.pm25);
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-cyber-800/50 transition">
+                        <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">${d.name}</td>
+                        <td class="py-3 px-4 font-extrabold tabular-nums">${d.pm25.toFixed(1)}</td>
+                        <td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white" style="background:${st.color}">${st.label}</span></td>
+                        <td class="py-3 px-4 tabular-nums">${d.temp}°C</td>
+                        <td class="py-3 px-4 tabular-nums">${d.humidity}%</td>
+                        <td class="py-3 px-4 tabular-nums">${d.wind} กม./ชม.</td>
+                        <td class="py-3 px-4 tabular-nums text-orange-500 font-semibold">🔥 ${d.hotspots}</td>
+                        <td class="py-3 px-4 text-right">
+                            <button type="button" onclick="navigateTo('overview'); selectDistrict('${d.id}', true)"
+                                class="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500 text-sky-600 dark:text-sky-400 hover:text-white text-xs font-semibold transition cursor-pointer">
+                                ดูบนแผนที่
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderShopProducts() {
+            const grid = document.getElementById('shop-products-grid');
+            if (!grid) return;
+            grid.innerHTML = SHOP_PRODUCTS.map(p => `
+                <div class="bg-white dark:bg-cyber-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3 shadow-lg">
+                    <div class="space-y-2.5">
+                        <div class="h-28 rounded-xl bg-gradient-to-br from-sky-500/15 to-emerald-500/15 border border-slate-200/50 dark:border-slate-700/50 flex items-center justify-center text-sky-500">
+                            <i data-lucide="${p.icon}" class="w-10 h-10"></i>
+                        </div>
+                        <span class="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">${p.tag}</span>
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-white leading-snug">${p.name}</h3>
+                    </div>
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span class="text-base font-extrabold text-sky-500 tabular-nums">฿${p.price.toLocaleString()}</span>
+                        <button type="button" onclick="addToCart('${p.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition cursor-pointer">+ ใส่ตะกร้า</button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function addToCart(productId) {
+            const prod = SHOP_PRODUCTS.find(p => p.id === productId);
+            if (!prod) return;
+            const existing = cart.find(c => c.id === productId);
+            if (existing) existing.qty++;
+            else cart.push({ ...prod, qty: 1 });
+            updateCartUI();
+            showToast(`เพิ่ม "${prod.name}" ลงตะกร้าแล้ว`, 'success');
+        }
+
+        function updateCartQty(productId, delta) {
+            const idx = cart.findIndex(c => c.id === productId);
+            if (idx === -1) return;
+            cart[idx].qty += delta;
+            if (cart[idx].qty <= 0) cart.splice(idx, 1);
+            updateCartUI();
+        }
+
+        function updateCartUI() {
+            const totalItems = cart.reduce((s, c) => s + c.qty, 0);
+            const totalPrice = cart.reduce((s, c) => s + c.price * c.qty, 0);
+            document.getElementById('cart-badge').textContent = totalItems;
+            const shopCount = document.getElementById('shop-cart-count');
+            if (shopCount) shopCount.textContent = totalItems;
+            document.getElementById('cart-total-price').textContent = `฿${totalPrice.toLocaleString()}`;
+
+            const list = document.getElementById('cart-items-list');
+            if (cart.length === 0) {
+                list.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">ยังไม่มีสินค้าในตะกร้า</div>`;
+            } else {
+                list.innerHTML = cart.map(item => `
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-cyber-800 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                            <div class="font-bold truncate">${item.name}</div>
+                            <div class="text-sky-500 font-semibold">฿${item.price.toLocaleString()}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onclick="updateCartQty('${item.id}', -1)" class="w-6 h-6 rounded-lg bg-slate-200 dark:bg-cyber-950 font-bold cursor-pointer">-</button>
+                            <span class="w-5 text-center font-bold tabular-nums">${item.qty}</span>
+                            <button type="button" onclick="updateCartQty('${item.id}', 1)" class="w-6 h-6 rounded-lg bg-slate-200 dark:bg-cyber-950 font-bold cursor-pointer">+</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function checkoutCart() {
+            if (cart.length === 0) {
+                showToast('กรุณาเลือกสินค้าลงตะกร้าก่อนชำระเงิน', 'warning');
+                return;
+            }
+            cart = [];
+            updateCartUI();
+            closeCartModal();
+            showToast('บันทึกคำสั่งซื้ออุปกรณ์ป้องกันฝุ่นเรียบร้อยแล้ว!', 'success');
+        }
+
+        /* =====================================================================
+         * 11. NAVIGATION, GPS, COMBOBOX, MODALS, THEME
+         * ===================================================================== */
+        function navigateTo(tabName) {
+            activeTab = tabName;
+            document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('view-hidden'));
+            const target = document.getElementById('view-' + tabName);
+            if (target) target.classList.remove('view-hidden');
+
+            document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+                const isActive = btn.dataset.nav === tabName;
+                btn.className = isActive
+                    ? 'nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer bg-sky-500 text-white shadow'
+                    : 'nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-cyber-800';
+            });
+
+            // เมื่อกลับมาหน้า Overview ให้สั่งแผนที่คำนวณขนาดใหม่ทันทีเพื่อไม่ให้แผนที่แหว่ง
+            if (tabName === 'overview' && hubMap) {
+                setTimeout(() => hubMap.invalidateSize(), 120);
+            }
+        }
+
+        function locateUserPosition() {
+            if (!navigator.geolocation) {
+                showToast('เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง GPS', 'warning');
+                return;
+            }
+            showToast('กำลังค้นหาตำแหน่ง GPS ของคุณ...', 'info');
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    const { latitude, longitude } = pos.coords;
+                    if (hubMap) {
+                        if (userGpsMarker) hubMap.removeLayer(userGpsMarker);
+                        const gpsIcon = L.divIcon({
+                            className: 'user-gps-marker',
+                            html: `<div class="gps-dot-wrap"><div class="gps-pulse-ring"></div><div class="gps-core-dot"></div></div>`,
+                            iconSize: [22, 22],
+                            iconAnchor: [11, 11]
+                        });
+                        userGpsMarker = L.marker([latitude, longitude], { icon: gpsIcon })
+                            .bindPopup('<strong>ตำแหน่งปัจจุบันของคุณ (GPS)</strong>')
+                            .addTo(hubMap);
+                        hubMap.flyTo([latitude, longitude], 13, { duration: 1.2 });
+                    }
+                    // หาอำเภอที่ใกล้ที่สุด
+                    let nearest = CHIANG_MAI_DISTRICTS[0];
+                    let minDist = Infinity;
+                    CHIANG_MAI_DISTRICTS.forEach(d => {
+                        const dist = Math.hypot(d.lat - latitude, d.lng - longitude);
+                        if (dist < minDist) { minDist = dist; nearest = d; }
+                    });
+                    selectDistrict(nearest.id, false);
+                    showToast(`ระบุตำแหน่งสำเร็จ สถานีใกล้คุณที่สุดคือ ${nearest.name}`, 'success');
+                },
+                () => {
+                    showToast('ไม่สามารถเข้าถึง GPS ได้ กรุณาอนุญาตสิทธิ์ Location ในเบราว์เซอร์', 'warning');
+                },
+                { enableHighAccuracy: true, timeout: 8000 }
+            );
+        }
+
+        function setupDistrictCombobox() {
+            const input = document.getElementById('district-combobox-input');
+            const list = document.getElementById('district-combobox-list');
+            const toggle = document.getElementById('district-combobox-toggle');
+            if (!input || !list) return;
+
+            const renderList = (query = '') => {
+                const items = CHIANG_MAI_DISTRICTS.filter(d => d.name.toLowerCase().includes(query.toLowerCase()));
+                list.innerHTML = items.map(d => {
+                    const st = getPmStatus(d.pm25);
+                    return `
+                        <button type="button" onclick="selectDistrict('${d.id}', true); document.getElementById('district-combobox-list').classList.add('hidden');"
+                            class="w-full px-2.5 py-2 rounded-lg text-left text-xs hover:bg-slate-100 dark:hover:bg-cyber-800 flex items-center justify-between cursor-pointer">
+                            <span class="font-medium">${d.name}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold text-white" style="background:${st.color}">${Math.round(d.pm25)}</span>
+                        </button>
+                    `;
+                }).join('');
+            };
+
+            input.value = getSelectedDistrict().name;
+            input.addEventListener('focus', () => { renderList(''); list.classList.remove('hidden'); });
+            input.addEventListener('input', e => { renderList(e.target.value); list.classList.remove('hidden'); });
+            toggle.addEventListener('click', () => {
+                renderList('');
+                list.classList.toggle('hidden');
+            });
+            document.addEventListener('click', e => {
+                if (!document.getElementById('district-combobox-wrapper')?.contains(e.target)) {
+                    list.classList.add('hidden');
+                }
+            });
+        }
+
+        function setDisplayMode(mode) {
+            displayMode = mode;
+            const basicBtn = document.getElementById('mode-basic-btn');
+            const advBtn = document.getElementById('mode-adv-btn');
+            const advPanel = document.getElementById('advanced-metrics-panel');
+            if (mode === 'advanced') {
+                advBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-white transition cursor-pointer';
+                basicBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-slate-400 transition cursor-pointer';
+                advPanel.classList.remove('hidden');
+                showToast('เปิดโหมด Advanced แสดงค่ามลพิษ PM10 / O₃ / NO₂ เชิงลึก', 'info');
+            } else {
+                basicBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-white transition cursor-pointer';
+                advBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-slate-400 transition cursor-pointer';
+                advPanel.classList.add('hidden');
+            }
+        }
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const isDark = html.classList.toggle('dark');
+            const icon = document.getElementById('theme-icon');
+            if (icon) {
+                icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+                lucide.createIcons();
+            }
+            renderHourlyChart();
+            renderForecastView();
+        }
+
+        function togglePopover(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const isHidden = el.classList.contains('hidden');
+            closeAllPopovers();
+            if (isHidden) el.classList.remove('hidden');
+        }
+        function closeAllPopovers() {
+            document.querySelectorAll('.popover-panel').forEach(p => p.classList.add('hidden'));
+        }
+
+        function openMobileSidebar() { document.getElementById('mobile-sidebar').classList.remove('hidden'); }
+        function closeMobileSidebar() { document.getElementById('mobile-sidebar').classList.add('hidden'); }
+
+        function openCommandPalette() {
+            const modal = document.getElementById('command-palette-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            const input = document.getElementById('cmd-search-input');
+            input.value = '';
+            renderCommandResults();
+            setTimeout(() => input.focus(), 60);
+        }
+        function closeCommandPalette() {
+            const modal = document.getElementById('command-palette-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        function renderCommandResults() {
+            const q = (document.getElementById('cmd-search-input')?.value || '').trim().toLowerCase();
+            const list = document.getElementById('cmd-results-list');
+            const actions = [
+                { label: '🛰️ สลับแผนที่เป็น Google ดาวเทียม + ถนน', run: () => { navigateTo('overview'); switchHubMapLayer('googleHybrid'); } },
+                { label: '🗺️ สลับแผนที่เป็น Google Maps (ถนน)', run: () => { navigateTo('overview'); switchHubMapLayer('googleRoadmap'); } },
+                { label: '📡 เปิดหน้าจอเรดาร์ดาวเทียมเต็มจอ (Digital Twin)', run: () => openDigitalTwinRadar() },
+                { label: '📅 ไปหน้าพยากรณ์อากาศ 7 วัน', run: () => navigateTo('forecast') },
+                ...CHIANG_MAI_DISTRICTS.map(d => ({
+                    label: `📍 ซูมไปยัง ${d.name} (PM2.5: ${d.pm25} µg/m³)`,
+                    run: () => { navigateTo('overview'); selectDistrict(d.id, true); }
+                }))
+            ].filter(a => a.label.toLowerCase().includes(q));
+
+            list.innerHTML = '';
+            actions.forEach(act => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full px-3 py-2 rounded-xl text-left text-xs font-medium hover:bg-sky-500/15 hover:text-sky-500 transition cursor-pointer';
+                btn.textContent = act.label;
+                btn.onclick = () => { act.run(); closeCommandPalette(); };
+                list.appendChild(btn);
+            });
+        }
+
+        function openReportModal() {
+            const select = document.getElementById('report-district-select');
+            select.innerHTML = CHIANG_MAI_DISTRICTS.map(d => `<option value="${d.id}" ${d.id === currentDistrictId ? 'selected' : ''}>${d.name}</option>`).join('');
+            const m = document.getElementById('report-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeReportModal() {
+            const m = document.getElementById('report-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        }
+        function submitReportForm(e) {
+            e.preventDefault();
+            closeReportModal();
+            document.getElementById('report-desc').value = '';
+            showToast('ส่งรายงานจุดเผา/ปัญหาฝุ่นควันเข้าสู่ศูนย์เฝ้าระวังแล้ว ขอบคุณที่ร่วมแจ้งเหตุครับ', 'success');
+        }
+
+        function openCartModal() {
+            updateCartUI();
+            const m = document.getElementById('cart-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeCartModal() {
+            const m = document.getElementById('cart-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        }
+
+        /* =====================================================================
+         * 12. BOOTSTRAP ON WINDOW LOAD
+         * ===================================================================== */
+        window.addEventListener('load', () => {
+            lucide.createIcons();
+            navigateTo('overview');
+            setupDistrictCombobox();
+            renderShopProducts();
+            updateCartUI();
+            initHubMap();
+            updateAllUI();
+            fetchAllData(false);
+
+            // คีย์ลัด Ctrl+K / ⌘K และ ESC
+            document.addEventListener('keydown', e => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                    e.preventDefault();
+                    openCommandPalette();
+                } else if (e.key === 'Escape') {
+                    closeCommandPalette();
+                    closeAllPopovers();
+                    closeReportModal();
+                    closeCartModal();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
